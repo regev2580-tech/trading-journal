@@ -357,6 +357,85 @@ tbody tr:hover { background: #f8fafc; }
 .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
 .compare-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
 .compare-card h4 { font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+
+/* ── Screenshot ── */
+.screenshot-upload-zone {
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  padding: 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: all .2s;
+  background: var(--bg);
+  position: relative;
+}
+.screenshot-upload-zone:hover { border-color: var(--primary); background: var(--primary-light); }
+.screenshot-upload-zone input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.screenshot-upload-zone .upload-icon { font-size: 28px; margin-bottom: 6px; }
+.screenshot-upload-zone .upload-label { font-size: 13px; color: var(--text-muted); }
+.screenshot-preview {
+  margin-top: 10px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  position: relative;
+}
+.screenshot-preview img { width: 100%; max-height: 220px; object-fit: cover; display: block; }
+.screenshot-preview .remove-btn {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background: rgba(0,0,0,.6);
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.screenshot-thumb {
+  width: 44px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: transform .15s;
+}
+.screenshot-thumb:hover { transform: scale(1.1); }
+.screenshot-lightbox {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.85);
+  z-index: 500;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.screenshot-lightbox.open { display: flex; }
+.screenshot-lightbox img { max-width: 100%; max-height: 90vh; border-radius: 8px; box-shadow: 0 0 60px rgba(0,0,0,.5); }
+.screenshot-lightbox .lb-close {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  background: rgba(255,255,255,.15);
+  border: none;
+  color: #fff;
+  font-size: 28px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .account-stat-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .account-stat-row:last-child { border-bottom: none; }
 
@@ -731,6 +810,12 @@ tbody tr:hover { background: #f8fafc; }
   </div>
 </div>
 
+<!-- Screenshot lightbox -->
+<div class="screenshot-lightbox" id="lightbox" onclick="closeLightbox()">
+  <button class="lb-close" onclick="closeLightbox()">×</button>
+  <img id="lightbox-img" src="" alt="צילום מסך עסקה">
+</div>
+
 <script>
 // ════════════════════════════════════════════════════════════
 // DATA MODEL
@@ -1093,7 +1178,8 @@ function buildTradeTable(trades, mini) {
       <td>${rr?rr+'R':'-'}</td>
       <td><span class="badge badge-${outcomeClass(t.outcome)}">${OUTCOMES[t.outcome]||t.outcome}</span></td>
       ${!mini?`<td>${scoreHtml(t.setupScore||0)}</td>`:''}
-      ${!mini?`<td onclick="event.stopPropagation()">
+      ${!mini?`<td onclick="event.stopPropagation()" style="display:flex;align-items:center;gap:6px;padding:8px 14px">
+        ${(()=>{ const ss=loadScreenshot(t.id,t.screenshotUrl); return ss?`<img class="screenshot-thumb" src="${ss}" onclick="openLightbox('${ss}')" title="צילום מסך">`:'<span style="width:44px;text-align:center;color:var(--border);font-size:18px">📷</span>'; })()}
         <button class="btn btn-outline btn-sm" onclick="editTrade('${t.id}')">✏️</button>
         <button class="btn btn-danger btn-sm" onclick="deleteTrade('${t.id}')">🗑</button>
       </td>`:''}
@@ -1105,7 +1191,7 @@ function buildTradeTable(trades, mini) {
     ${!mini?'<th>חשבון</th>':''}
     <th>סימול</th><th>כיוון</th><th>סטאפ</th><th>סשן</th><th>כניסה</th><th>יציאה</th>
     <th>P&L</th><th>R/R</th><th>תוצאה</th>
-    ${!mini?'<th>ציון</th><th>פעולות</th>':''}
+    ${!mini?'<th>ציון</th><th>פעולות / צילום</th>':''}
   </tr></thead><tbody>${rows}</tbody></table>`;
 }
 
@@ -1265,9 +1351,22 @@ function renderTradeForm(trade) {
       <label class="form-label">הערות נוספות</label>
       <textarea class="form-textarea" id="f-notes" placeholder="נרות גדולים לפני, חדשות שעה 10:00, volume אנומלי...">${t.notes||''}</textarea>
     </div>
-    <div class="form-group">
-      <label class="form-label">URL לצילום מסך</label>
-      <input class="form-input" id="f-screenshot" value="${t.screenshotUrl||''}" placeholder="https://...">
+    <div class="form-group full">
+      <label class="form-label">צילום מסך</label>
+      <div class="screenshot-upload-zone" id="upload-zone">
+        <input type="file" accept="image/*" onchange="handleScreenshotUpload(event)">
+        <div class="upload-icon">📸</div>
+        <div class="upload-label">גרור תמונה לכאן או לחץ להעלאה<br><span style="font-size:11px">PNG, JPG, WEBP — עד 10MB</span></div>
+      </div>
+      <div class="screenshot-preview" id="screenshot-preview" style="display:none">
+        <img id="screenshot-preview-img" src="" alt="תצוגה מקדימה">
+        <button class="remove-btn" onclick="removeScreenshot()" title="הסר תמונה">×</button>
+      </div>
+      <input type="hidden" id="f-screenshot-data" value="">
+      <div style="margin-top:8px;display:flex;align-items:center;gap:8px">
+        <span style="font-size:11px;color:var(--text-muted)">או הדבק URL:</span>
+        <input class="form-input" id="f-screenshot" value="${t.screenshotUrl||''}" placeholder="https://..." style="flex:1;font-size:12px" oninput="handleUrlInput(this.value)">
+      </div>
     </div>
     <div class="form-group">
       <label class="form-label">האם פעלת לפי תוכנית?</label>
@@ -1297,6 +1396,8 @@ function renderTradeForm(trade) {
   `;
 
   calcLiveRR();
+  // Load existing screenshot if editing
+  setTimeout(() => initFormScreenshot(trade), 0);
 }
 
 function calcLiveRR() {
@@ -1384,6 +1485,10 @@ function saveTrade() {
     return;
   }
 
+  // Save uploaded screenshot separately (base64 stays out of main trades array)
+  const ssData = document.getElementById('f-screenshot-data').value;
+  if (ssData) saveScreenshot(trade.id, ssData);
+
   if (editingTradeId) {
     const idx = TRADES.findIndex(t=>t.id===editingTradeId);
     if (idx >= 0) TRADES[idx] = trade;
@@ -1406,6 +1511,7 @@ function editTrade(id) {
 
 function deleteTrade(id) {
   if (!confirm('האם למחוק עסקה זו?')) return;
+  deleteScreenshot(id);
   TRADES = TRADES.filter(t=>t.id!==id);
   save();
   closeModal('trade-modal');
@@ -1456,7 +1562,12 @@ function viewTrade(id) {
     ${t.entryReason?`<div style="margin-top:16px"><div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px">סיבת כניסה:</div><div style="font-size:13px;color:var(--text)">${t.entryReason}</div></div>`:''}
     ${t.mistakes?`<div style="margin-top:12px;padding:10px;background:var(--danger-light);border-radius:8px;border-right:3px solid var(--danger)"><div style="font-size:12px;font-weight:700;color:var(--danger);margin-bottom:4px">שגיאות:</div><div style="font-size:13px">${t.mistakes}</div></div>`:''}
     ${t.lesson?`<div style="margin-top:12px;padding:10px;background:var(--success-light);border-radius:8px;border-right:3px solid var(--success)"><div style="font-size:12px;font-weight:700;color:var(--success);margin-bottom:4px">לקח:</div><div style="font-size:13px">${t.lesson}</div></div>`:''}
-    ${t.screenshotUrl?`<div style="margin-top:16px"><a href="${t.screenshotUrl}" target="_blank" class="btn btn-outline btn-sm">📸 צפה בצילום מסך</a></div>`:''}
+    ${(()=>{ const ss = loadScreenshot(t.id, t.screenshotUrl); return ss ? `
+      <div style="margin-top:20px">
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:8px">צילום מסך</div>
+        <img src="${ss}" alt="צילום מסך" style="width:100%;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;max-height:360px;object-fit:cover" onclick="openLightbox('${ss}')">
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;text-align:center">לחץ להגדלה</div>
+      </div>` : ''; })()}
   `;
 
   document.getElementById('trade-modal-edit').onclick = () => { closeModal('trade-modal'); editTrade(t.id); };
@@ -2037,6 +2148,104 @@ function playbookTab(tab, btn) {
         צפה בעסקאות של איתי ביומן
       </button>
     </div>`;
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+// SCREENSHOTS
+// ════════════════════════════════════════════════════════════
+
+function handleScreenshotUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    compressImage(e.target.result, 1400, 0.82, compressed => {
+      setScreenshotPreview(compressed);
+      document.getElementById('f-screenshot-data').value = compressed;
+      document.getElementById('f-screenshot').value = '';
+    });
+  };
+  reader.readAsDataURL(file);
+}
+
+function compressImage(dataUrl, maxWidth, quality, callback) {
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, maxWidth / img.width);
+    canvas.width  = img.width  * scale;
+    canvas.height = img.height * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    callback(canvas.toDataURL('image/jpeg', quality));
+  };
+  img.src = dataUrl;
+}
+
+function handleUrlInput(url) {
+  if (url) {
+    document.getElementById('f-screenshot-data').value = '';
+    setScreenshotPreview(url);
+  } else {
+    hideScreenshotPreview();
+  }
+}
+
+function setScreenshotPreview(src) {
+  document.getElementById('screenshot-preview-img').src = src;
+  document.getElementById('screenshot-preview').style.display = 'block';
+  document.getElementById('upload-zone').style.display = 'none';
+}
+
+function hideScreenshotPreview() {
+  document.getElementById('screenshot-preview').style.display = 'none';
+  document.getElementById('upload-zone').style.display = 'block';
+}
+
+function removeScreenshot() {
+  document.getElementById('f-screenshot-data').value = '';
+  document.getElementById('f-screenshot').value = '';
+  hideScreenshotPreview();
+}
+
+function saveScreenshot(tradeId, data) {
+  if (!data) return;
+  try { localStorage.setItem('ss_' + tradeId, data); } catch(e) {
+    // localStorage full — try to store anyway
+    console.warn('Screenshot storage failed:', e);
+  }
+}
+
+function loadScreenshot(tradeId, urlFallback) {
+  try {
+    const stored = localStorage.getItem('ss_' + tradeId);
+    if (stored) return stored;
+  } catch(e) {}
+  return urlFallback || null;
+}
+
+function deleteScreenshot(tradeId) {
+  try { localStorage.removeItem('ss_' + tradeId); } catch(e) {}
+}
+
+function openLightbox(src) {
+  document.getElementById('lightbox-img').src = src;
+  document.getElementById('lightbox').classList.add('open');
+}
+
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+
+function initFormScreenshot(trade) {
+  const src = loadScreenshot(trade?.id, trade?.screenshotUrl);
+  if (src) {
+    setScreenshotPreview(src);
+    if (src.startsWith('http')) document.getElementById('f-screenshot').value = src;
+    else document.getElementById('f-screenshot-data').value = src;
+  } else {
+    hideScreenshotPreview();
   }
 }
 
